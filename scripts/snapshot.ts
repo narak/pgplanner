@@ -57,7 +57,7 @@ function hasMonths(value: unknown): value is { s: Month[] } {
       (Array.isArray(m) && m.length === 2 && isCount(m[0]) && Number.isFinite(m[1])));
 }
 
-export function isSite(value: unknown, entry: IndexEntry): value is { all: { s: Month[] } } {
+export function isSite(value: unknown, entry: IndexEntry): value is { all: { s: Month[] }; years: Record<string, { s: Month[] }> } {
   if (!isRecord(value) || value.id !== entry[0] || value.flights !== entry[5] ||
       !hasMonths(value.all) || !isRecord(value.years)) return false;
   const years = value.years;

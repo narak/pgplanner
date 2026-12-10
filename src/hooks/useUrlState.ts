@@ -28,7 +28,9 @@ function encodeState(state: FilterState): string {
 function decodeState(encoded: string): FilterState | null {
   try {
     const json = atob(encoded);
-    return JSON.parse(json) as FilterState;
+    const state = JSON.parse(json) as FilterState & { colorScale?: string };
+    delete state.colorScale; // Older bookmarks included a selectable heatmap scale.
+    return state;
   } catch {
     return null;
   }
@@ -52,7 +54,7 @@ export function useUrlState(
     const encoded = params.get(STATE_KEY);
     if (encoded) {
       const decoded = decodeState(encoded);
-      if (decoded) return decoded;
+      if (decoded) return { ...defaultValue, ...decoded };
     }
     return defaultValue;
   });

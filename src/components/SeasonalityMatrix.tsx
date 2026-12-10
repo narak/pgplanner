@@ -9,7 +9,6 @@
  * Supports:
  * - All four analytical modes (activity, seasonal, xc-potential, consistency)
  * - Three color normalization modes (global, row-relative, column-relative)
- * - Three color scale types (linear, log, percentile)
  * - Multi-column sorting with TanStack Table
  * - Virtualized rows with TanStack Virtual
  * - Frozen destination/country columns
@@ -47,6 +46,7 @@ import {
 } from '@/utils/matrix';
 import {
   createSequentialScale,
+  getTextColor,
   rowMinMax,
 } from '@/utils/color';
 import { MONTH_NAMES } from '@/types';
@@ -69,6 +69,8 @@ interface TableRowData {
   coverageYears: number;
   [key: string]: unknown;
 }
+
+const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
 
 /**
  * SeasonalityMatrix component.
@@ -153,8 +155,20 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
   const columns: ColumnDef<TableRowData>[] = useMemo(() => {
     const cols: ColumnDef<TableRowData>[] = [
       {
-        accessorKey: 'name',
-        header: 'Destination',
+         accessorKey: 'name',
+         header: 'Destination',
+         cell: ({ row }) => {
+           const { id, name, countryCode } = row.original;
+           const country = /^[A-Z]{2}$/i.test(countryCode) ? countryNames.of(countryCode) : countryCode;
+           const title = `${[name, country].filter(Boolean).join(', ')} — Open site on XCAtlas`;
+           return (
+             <a href={`https://xcatlas.org/#spot=${encodeURIComponent(id)}`}
+               target="_blank" rel="noopener noreferrer" title={title} aria-label={title}
+               className="hover:underline focus-visible:underline">
+               {name}
+             </a>
+           );
+         },
         enableSorting: true,
         size: 200,
       },
@@ -230,7 +244,7 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 26,
+    estimateSize: () => 36,
     overscan: 10,
   });
   const visibleRows = virtualizer.getVirtualItems();
@@ -239,7 +253,7 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
 
   // ─── Color setup ─────────────────────────────────────────────────────────
 
-  const colorFn = useMemo(() => createSequentialScale(), [filters.colorScale]);
+  const colorFn = useMemo(() => createSequentialScale(), []);
 
   // Compute global min/max for color normalization
   const globalMinMax = useMemo(() => {
@@ -264,7 +278,7 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
   function getMonthCellData(
     rowIndex: number,
     monthIdx: number,
-  ): { bg?: string; textClass: string; value: string; style?: { backgroundColor: string } } {
+  ): { bg?: string; textClass: string; value: string; style?: { backgroundColor: string; color: string } } {
     const row = sortedRows[rowIndex];
     if (!row) {
       return { textClass: 'text-surface-800', value: '' };
@@ -277,7 +291,7 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
     }
 
     if (cell.value === 0) {
-      return { bg: 'bg-surface-800', textClass: 'text-surface-600', value: '0' };
+      return { bg: 'bg-surface-800', textClass: 'text-surface-600', value: formatCellValue(0, filters.mode) };
     }
 
     // Normalize based on color normalization mode
@@ -295,19 +309,13 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
       t = colData.max > colData.min ? (cell.value - colData.min) / (colData.max - colData.min) : 0;
     }
 
-    // Apply scale transformation
-    if (filters.colorScale === 'log') {
-      const logT = Math.log10(1 + 9 * t);
-      t = logT / Math.log10(10);
-    }
-
     const normalizedT = Math.max(0, Math.min(1, t));
     const bgColor = colorFn(normalizedT);
 
     return {
       textClass: 'text-surface-100',
       value: formatCellValue(cell.value, filters.mode),
-      style: { backgroundColor: bgColor },
+      style: { backgroundColor: bgColor, color: getTextColor(bgColor) },
     };
   }
 
@@ -336,9 +344,12 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
 
   return (
     <div className="flex h-full flex-col">
-      <HeatmapLegend rows={matrixRows} mode={filters.mode} colorNorm={filters.colorNorm} colorScale={filters.colorScale} />
+      <div className="matrix-toolbar">
+        <HeatmapLegend rows={matrixRows} mode={filters.mode} colorNorm={filters.colorNorm} />
+        <p className="result-count"><strong>{rows.length.toLocaleString()}</strong> destinations</p>
+      </div>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
-      <table className="border-collapse w-full text-xs">
+      <table aria-label="Destination seasonality" className="matrix border-collapse w-full text-xs">
         <thead className="sticky top-0 z-10">
           {table.getHeaderGroups().map((headerGroup) => (
             <tr
@@ -354,13 +365,14 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
                     key={header.id}
                      style={{ width: header.getSize() }}
                      aria-sort={isSorted ? (isSorted === 'asc' ? 'ascending' : 'descending') : undefined}
-                    className="text-left px-2 py-1 font-mono font-medium text-surface-500 uppercase tracking-wider cursor-pointer select-none hover:text-surface-300 transition-colors"
-                    onClick={header.column.getToggleSortingHandler()}
+                    className="text-left font-mono font-medium text-surface-500 uppercase tracking-wider cursor-pointer select-none hover:text-surface-300 transition-colors"
                   >
+                    <button type="button" onClick={header.column.getToggleSortingHandler()}>
                     {header.isPlaceholder
                       ? null
                       : flexRender(header.column.columnDef.header, header.getContext())}
                     {sortIcon}
+                    </button>
                   </th>
                 );
               })}
@@ -388,7 +400,7 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
                       const monthData = getMonthCellData(row.index, monthIdx);
 
                       const tdClassName = `
-                        text-center py-0.5 font-mono text-xs
+                        text-center font-mono text-xs
                         ${monthData.bg || ''}
                         ${monthData.textClass}
                       `;
@@ -406,8 +418,8 @@ export function SeasonalityMatrix({ filters, setFilters, queryClient }: Seasonal
 
                     // Regular columns
                     const className = colIdx === 0
-                      ? 'sticky left-0 bg-surface-950/50 px-2 py-0.5 font-mono text-xs text-surface-300 overflow-hidden text-ellipsis whitespace-nowrap'
-                      : 'px-2 py-0.5 font-mono text-xs text-surface-400';
+                      ? 'sticky left-0 bg-surface-950/50 font-mono text-xs text-surface-300 overflow-hidden text-ellipsis whitespace-nowrap'
+                      : 'font-mono text-xs text-surface-400';
 
                     return (
                       <td key={cell.id} className={className}>
@@ -453,7 +465,7 @@ function formatCellValue(value: number, mode: AnalyticalMode): string {
     case 'xc-potential':
       return value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : `${value.toFixed(0)}`;
     case 'consistency':
-      return `${value.toFixed(1)}`;
+      return `${value.toFixed(1)}%`;
     default:
       return String(Math.round(value));
   }

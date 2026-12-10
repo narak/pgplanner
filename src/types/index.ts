@@ -47,6 +47,8 @@ export interface XCAtlasSiteDetail {
 export interface Destination {
   /** XCAtlas site ID (e.g. "DE0001") */
   id: string;
+  /** Original XCAtlas launches for a grouped destination. */
+  sourceSites?: Array<{ id: number; lat: number; lon: number }>;
   /** Display name */
   name: string;
   /** ISO country code (e.g. "DE", "US") */
@@ -83,6 +85,8 @@ export interface MonthlyStat {
   count: number;
   /** Longest recorded flight in km */
   longestKm: number;
+  /** Median of same-month annual peaks, or null when coverage is thin. */
+  typicalXcKm: number | null;
 }
 
 /** The processed monthly-activity.json file shape. */
@@ -94,14 +98,11 @@ export type MonthlyActivityData = Record<string, MonthlyActivity>;
 export type AnalyticalMode =
   | 'activity'       // Recorded flight activity (raw monthly counts)
   | 'seasonal'       // Relative seasonal strength (% of yearly total per month)
-  | 'xc-potential'   // Historical monthly maximum in km
-  | 'consistency';   // Historical activity consistency (year-over-year CV)
+  | 'xc-potential'   // Typical historical XC distance in km
+  | 'consistency';   // Reserved for historical flying-day data
 
 /** Heatmap color normalization modes. */
 export type ColorNormalization = 'global' | 'row' | 'column';
-
-/** Heatmap color scale types. */
-export type ColorScale = 'linear' | 'log' | 'percentile';
 
 /**
  * A computed cell value in the seasonality matrix.
@@ -152,20 +153,20 @@ export interface MatrixColumn {
   max: number;
 }
 
+export interface LocationFilterState {
+  destinationIds: string[] | null;
+  countries: string[] | null;
+  continents: string[] | null;
+}
+
 /**
  * URL-persisted filter state.
  */
-export interface FilterState {
+export interface FilterState extends LocationFilterState {
   /** Active analytical mode */
   mode: AnalyticalMode;
   /** Active color normalization */
   colorNorm: ColorNormalization;
-  /** Active color scale */
-  colorScale: ColorScale;
-  /** Continent filter (array of codes, or null for all) */
-  continents: string[] | null;
-  /** Country filter */
-  countries: string[] | null;
   /** Year range filter: [minYear, maxYear] */
   yearRange: [number, number] | null;
   /** Minimum total recorded flights */
@@ -176,7 +177,7 @@ export interface FilterState {
   minCoverageYears: number | null;
   /** Minimum historical XC potential */
   minXcPotential: number | null;
-  /** Minimum year-over-year consistency (0 = most consistent) */
+  /** Minimum year-over-year consistency (100 = most consistent) */
   minConsistency: number | null;
   /** Selected month filter (0-11) */
   selectedMonth: number | null;
@@ -198,7 +199,7 @@ export interface FilterState {
 export const DEFAULT_FILTERS: FilterState = {
   mode: 'activity',
   colorNorm: 'global',
-  colorScale: 'linear',
+  destinationIds: null,
   continents: null,
   countries: null,
   yearRange: null,
@@ -225,4 +226,16 @@ export const MONTH_NAMES = [
 export const MONTH_NAMES_FULL = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
+] as const;
+
+
+export const CONTINENT_OPTIONS = [
+  ['AF', 'Africa'],
+  ['AN', 'Antarctica'],
+  ['AS', 'Asia'],
+  ['EU', 'Europe'],
+  ['NA', 'North America'],
+  ['OC', 'Oceania'],
+  ['SA', 'South America'],
+  ['XX', 'Unknown'],
 ] as const;

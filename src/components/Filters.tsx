@@ -1,321 +1,142 @@
-/**
- * Filters component — compact, data-first filter controls.
- *
- * Provides filter widgets for:
- * - Analytical mode switching (activity / seasonal / xc-potential / consistency)
- * - Color normalization (global / row / column)
- * - Color scale (linear / log / percentile)
- * - Continent / country selection
- * - Year range
- * - Minimum thresholds (total flights, avg monthly activity, coverage years)
- * - Month selection / range selection
- * - Search
- * - Visible columns selection
- * - Pinned destinations
- *
- * Design: minimal vertical stack, monospace labels, compact height.
- */
-
-import {
-  FilterState,
-  AnalyticalMode,
-  ColorNormalization,
-  ColorScale,
-} from '@/types';
-import { MONTH_NAMES } from '@/types';
+import { useQuery } from '@tanstack/react-query';
+import { loadDestinations } from '@/utils/matrix';
+import { MONTH_NAMES, type Destination, type FilterState } from '@/types';
+import { LocationFilters } from './LocationFilters';
 
 interface FiltersProps {
   filters: FilterState;
   setFilters: (updater: Partial<FilterState> | ((prev: FilterState) => FilterState)) => void;
 }
 
-/** Mode configuration: label, description, and value. */
-const MODES: Array<{ value: AnalyticalMode; label: string; desc: string }> = [
-  { value: 'activity', label: 'Activity', desc: 'Recorded flight counts' },
-  { value: 'seasonal', label: 'Seasonal', desc: 'Relative seasonal strength' },
-  { value: 'xc-potential', label: 'XC Potential', desc: 'Longest recorded flight (km)' },
-  { value: 'consistency', label: 'Consistency', desc: 'Year-over-year stability' },
-];
-
-/** Color normalization options. */
-const NORM_OPTIONS: Array<{ value: ColorNormalization; label: string }> = [
-  { value: 'global', label: 'Global' },
-  { value: 'row', label: 'Row-relative' },
-  { value: 'column', label: 'Column-relative' },
-];
-
-/** Color scale options. */
-const SCALE_OPTIONS: Array<{ value: ColorScale; label: string }> = [
-  { value: 'linear', label: 'Linear' },
-  { value: 'log', label: 'Logarithmic' },
-  { value: 'percentile', label: 'Percentile' },
-];
+const EMPTY_DESTINATIONS: Destination[] = [];
 
 export function Filters({ filters, setFilters }: FiltersProps) {
+  const { data: destinations = EMPTY_DESTINATIONS } = useQuery({
+    queryKey: ['destinations'],
+    queryFn: loadDestinations,
+  });
+  const coverageCount = [filters.yearRange, filters.monthRange, filters.minTotalFlights, filters.minCoverageYears]
+    .filter((value) => value !== null).length;
+
   return (
-    <div className="flex flex-col gap-3 p-3 text-xs">
-      {/* ─── Analytical mode ───── */}
-      <div>
-        <label className="block text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-1.5">
-          Mode
-        </label>
-        <div className="flex flex-col gap-1">
-          {MODES.map((mode) => (
-            <button
-              key={mode.value}
-              onClick={() => setFilters({ mode: mode.value })}
-              className={`
-                flex flex-col items-start gap-0.5 px-2 py-1.5 rounded
-                text-left transition-all
-                ${
-                  filters.mode === mode.value
-                    ? 'bg-data-primary/15 text-data-primary border border-data-primary/30'
-                    : 'text-surface-500 hover:text-surface-300 hover:bg-surface-900/30'
-                }
-              `}
-            >
-              <span className="font-medium text-xs">{mode.label}</span>
-              <span className="text-xs opacity-60">{mode.desc}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* ─── Color normalization ───── */}
-      <div>
-        <label className="block text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-1.5">
-          Color Scale
-        </label>
-        <div className="flex flex-col gap-1">
-          {NORM_OPTIONS.map((opt) => (
-            <label key={opt.value} className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="colorNorm"
-                checked={filters.colorNorm === opt.value}
-                onChange={() => setFilters({ colorNorm: opt.value })}
-                className="w-3 h-3 text-data-primary focus:ring-data-primary/30"
-              />
-              <span
-                className={
-                  filters.colorNorm === opt.value
-                    ? 'text-surface-200'
-                    : 'text-surface-500'
-                }
-              >
-                {opt.label}
-              </span>
-            </label>
-          ))}
-        </div>
-      </div>
-
-      {/* ─── Scale type ───── */}
-      <div>
-        <label className="block text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-1.5">
-          Scale Type
-        </label>
-        <div className="flex gap-1 flex-wrap">
-          {SCALE_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              onClick={() => setFilters({ colorScale: opt.value })}
-              className={`
-                px-2 py-1 rounded text-xs font-mono transition-colors
-                ${
-                  filters.colorScale === opt.value
-                    ? 'bg-surface-800 text-surface-100'
-                    : 'text-surface-600 hover:text-surface-300 hover:bg-surface-900/30'
-                }
-              `}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* ─── Search ───── */}
-      <div>
-        <label className="block text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-1.5">
-          Search
-        </label>
-        <input
-          type="text"
-          placeholder="Destination or country…"
-          value={filters.search}
-          onChange={(e) => setFilters({ search: e.target.value })}
-          className="w-full px-2 py-1 text-xs bg-surface-900/50 border border-border rounded focus:outline-none focus:border-accent-secondary font-mono text-surface-200 placeholder-surface-600"
-        />
-      </div>
-
-      {/* ─── Minimum total flights ───── */}
-      <div>
-        <label className="block text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-1.5">
-          Min. Total Flights
-        </label>
-        <input
-          type="number"
-          min="0"
-          placeholder="Any"
-          value={filters.minTotalFlights ?? ''}
-          onChange={(e) => {
-            const val = e.target.value ? Number(e.target.value) : null;
-            setFilters({ minTotalFlights: val });
-          }}
-          className="w-full px-2 py-1 text-xs bg-surface-900/50 border border-border rounded focus:outline-none focus:border-accent-secondary font-mono text-surface-200 placeholder-surface-600"
-        />
-      </div>
-
-      {/* ─── Year range ───── */}
-      <div>
-        <label className="block text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-1.5">
-          Year Range
-        </label>
-        <div className="flex gap-1">
-          <input
-            type="number"
-            min="1990"
-            max="2030"
-            placeholder="From"
-            value={filters.yearRange?.[0] ?? ''}
-            onChange={(e) => {
-              const from = e.target.value ? Number(e.target.value) : null;
-              setFilters({
-                yearRange: from !== null ? [from, filters.yearRange?.[1] ?? new Date().getFullYear()] : null,
-              });
-            }}
-            className="flex-1 px-2 py-1 text-xs bg-surface-900/50 border border-border rounded focus:outline-none focus:border-accent-secondary font-mono text-surface-200 placeholder-surface-600"
-          />
-          <input
-            type="number"
-            min="1990"
-            max="2030"
-            placeholder="To"
-            value={filters.yearRange?.[1] ?? ''}
-            onChange={(e) => {
-              const to = e.target.value ? Number(e.target.value) : null;
-              setFilters({
-                yearRange: to !== null ? [filters.yearRange?.[0] ?? 1990, to] : null,
-              });
-            }}
-            className="flex-1 px-2 py-1 text-xs bg-surface-900/50 border border-border rounded focus:outline-none focus:border-accent-secondary font-mono text-surface-200 placeholder-surface-600"
-          />
-        </div>
-      </div>
-
-      {/* ─── Min coverage years ───── */}
-      <div>
-        <label className="block text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-1.5">
-          Min. Coverage (Years)
-        </label>
-        <input
-          type="number"
-          min="0"
-          max="50"
-          placeholder="Any"
-          value={filters.minCoverageYears ?? ''}
-          onChange={(e) => {
-            const val = e.target.value ? Number(e.target.value) : null;
-            setFilters({ minCoverageYears: val });
-          }}
-          className="w-full px-2 py-1 text-xs bg-surface-900/50 border border-border rounded focus:outline-none focus:border-accent-secondary font-mono text-surface-200 placeholder-surface-600"
-        />
-      </div>
-
-      {/* ─── Month range ───── */}
-      <div>
-        <label className="block text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-1.5">
-          Month Range
-        </label>
-        <div className="flex gap-1">
-          <input
-            type="number"
-            min="1"
-            max="12"
-            placeholder="From"
-            value={(filters.monthRange?.[0] ?? -1) + 1 || ''}
-            onChange={(e) => {
-              const from = e.target.value ? Number(e.target.value) - 1 : null;
-              setFilters({
-                monthRange: from !== null
-                  ? [from, filters.monthRange?.[1] ?? 11]
-                  : null,
-              });
-            }}
-            className="flex-1 px-2 py-1 text-xs bg-surface-900/50 border border-border rounded focus:outline-none focus:border-accent-secondary font-mono text-surface-200 placeholder-surface-600"
-          />
-          <input
-            type="number"
-            min="1"
-            max="12"
-            placeholder="To"
-            value={(filters.monthRange?.[1] ?? -1) + 1 || ''}
-            onChange={(e) => {
-              const to = e.target.value ? Number(e.target.value) - 1 : null;
-              setFilters({
-                monthRange: to !== null
-                  ? [filters.monthRange?.[0] ?? 0, to]
-                  : null,
-              });
-            }}
-            className="flex-1 px-2 py-1 text-xs bg-surface-900/50 border border-border rounded focus:outline-none focus:border-accent-secondary font-mono text-surface-200 placeholder-surface-600"
-          />
-        </div>
-      </div>
-
-      {/* ─── Visible months ───── */}
-      <div>
-        <label className="block text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-1.5">
-          Visible Months
-        </label>
-        <div className="flex flex-wrap gap-0.5">
-          {Array.from({ length: 12 }, (_, i) => (
-            <button
-              key={i}
-              onClick={() => {
-                const isVisible = filters.visibleMonths.includes(i);
-                if (isVisible) {
-                  setFilters({
-                    visibleMonths: filters.visibleMonths.filter((m) => m !== i),
-                  });
-                } else {
-                  setFilters({
-                    visibleMonths: [...filters.visibleMonths, i].sort((a, b) => a - b),
-                  });
-                }
-              }}
-              className={`
-                w-6 h-6 rounded text-xs font-mono
-                ${
-                  filters.visibleMonths.includes(i)
-                    ? 'bg-accent-tertiary text-surface-950'
-                    : 'bg-surface-900/50 text-surface-700 hover:text-surface-400'
-                }
-              `}
-            >
-              {MONTH_NAMES[i]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* ─── Active filters summary ───── */}
-      <div className="mt-auto pt-2 border-t border-border">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-mono text-surface-600">
-            {filters.pinned.length > 0
-              ? `${filters.pinned.length} pinned`
-              : 'No pinned destinations'}
-          </span>
-          <button
-            onClick={() => setFilters((prev) => ({ ...prev, sortBy: [] }))}
-            className="text-xs font-mono text-surface-600 hover:text-surface-300 text-left"
-          >
-            Clear sorting
+    <div className="filter-panel">
+      <div className="filter-essentials">
+        <LocationFilters destinations={destinations} value={filters} onChange={setFilters} />
+        {filters.search && (
+          <button type="button" className="filter-text-button" onClick={() => setFilters({ search: '' })}>
+            Clear saved search “{filters.search}”
           </button>
+        )}
+
+        <div className="filter-field">
+          <label htmlFor="matrix-metric">Matrix metric</label>
+          <select id="matrix-metric" value={filters.mode}
+            onChange={(event) => setFilters({ mode: event.target.value as FilterState['mode'] })}>
+            <option value="activity">Recorded flight activity</option>
+            <option value="seasonal">Relative seasonal strength</option>
+            <option value="xc-potential">XC potential</option>
+            <option value="consistency" disabled>Consistency · unavailable</option>
+          </select>
         </div>
       </div>
+
+      <details className="filter-section">
+        <summary><span>Season &amp; coverage</span>{coverageCount > 0 && <small>{coverageCount} active</small>}</summary>
+        <div className="filter-section-content">
+          <fieldset className="filter-field">
+            <legend>Active months</legend>
+            <div className="filter-pair">
+              <label>From
+                <select aria-label="First active month" value={filters.monthRange?.[0] ?? ''}
+                  onChange={(event) => setFilters({
+                    monthRange: event.target.value === '' ? null : [Number(event.target.value), filters.monthRange?.[1] ?? 11],
+                  })}>
+                  <option value="">Any</option>
+                  {MONTH_NAMES.map((name, index) => <option key={name} value={index}>{name}</option>)}
+                </select>
+              </label>
+              <label>To
+                <select aria-label="Last active month" value={filters.monthRange?.[1] ?? ''}
+                  onChange={(event) => setFilters({
+                    monthRange: event.target.value === '' ? null : [filters.monthRange?.[0] ?? 0, Number(event.target.value)],
+                  })}>
+                  <option value="">Any</option>
+                  {MONTH_NAMES.map((name, index) => <option key={name} value={index}>{name}</option>)}
+                </select>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset className="filter-field">
+            <legend>Years on record</legend>
+            <p className="filter-hint">Matches sites with records in this range. Metrics use all years.</p>
+            <div className="filter-pair">
+              <label>From
+                <input aria-label="First year on record" type="number" min="1990" max="2030" placeholder="Any"
+                  value={filters.yearRange?.[0] ?? ''}
+                  onChange={(event) => setFilters({
+                    yearRange: event.target.value === '' ? null
+                      : [Number(event.target.value), filters.yearRange?.[1] ?? new Date().getFullYear()],
+                  })} />
+              </label>
+              <label>To
+                <input aria-label="Last year on record" type="number" min="1990" max="2030" placeholder="Any"
+                  value={filters.yearRange?.[1] ?? ''}
+                  onChange={(event) => setFilters({
+                    yearRange: event.target.value === '' ? null : [filters.yearRange?.[0] ?? 1990, Number(event.target.value)],
+                  })} />
+              </label>
+            </div>
+          </fieldset>
+
+          <div className="filter-pair">
+            <label>Minimum flights
+              <input type="number" min="0" placeholder="Any" value={filters.minTotalFlights ?? ''}
+                onChange={(event) => setFilters({ minTotalFlights: event.target.value === '' ? null : Number(event.target.value) })} />
+            </label>
+            <label>Minimum years
+              <input type="number" min="0" max="50" placeholder="Any" value={filters.minCoverageYears ?? ''}
+                onChange={(event) => setFilters({ minCoverageYears: event.target.value === '' ? null : Number(event.target.value) })} />
+            </label>
+          </div>
+        </div>
+      </details>
+
+      <details className="filter-section">
+        <summary><span>Matrix display</span>
+          {filters.visibleMonths.length !== MONTH_NAMES.length && <small>{filters.visibleMonths.length} months shown</small>}
+        </summary>
+        <div className="filter-section-content">
+          <label className="filter-field" htmlFor="heatmap-comparison">Compare heatmap colors
+            <select id="heatmap-comparison" value={filters.colorNorm}
+              onChange={(event) => setFilters({ colorNorm: event.target.value as FilterState['colorNorm'] })}>
+              <option value="global">Across all destinations</option>
+              <option value="row">Within each destination</option>
+              <option value="column">Within each month</option>
+            </select>
+          </label>
+          <fieldset className="filter-field">
+            <legend>Visible months</legend>
+            <div className="filter-months">
+              {MONTH_NAMES.map((name, index) => (
+                <button type="button" key={name} aria-pressed={filters.visibleMonths.includes(index)}
+                  onClick={() => setFilters((prev) => ({
+                    ...prev,
+                    visibleMonths: prev.visibleMonths.includes(index)
+                      ? prev.visibleMonths.filter((month) => month !== index)
+                      : [...prev.visibleMonths, index].sort((a, b) => a - b),
+                  }))}>{name}</button>
+              ))}
+            </div>
+          </fieldset>
+          {filters.sortBy.length > 0 && (
+            <button type="button" className="filter-text-button" onClick={() => setFilters({ sortBy: [] })}>
+              Clear sorting
+            </button>
+          )}
+          {filters.pinned.length > 0 && <p className="filter-hint">{filters.pinned.length} pinned</p>}
+        </div>
+      </details>
     </div>
   );
 }

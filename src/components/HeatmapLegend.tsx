@@ -4,7 +4,6 @@
  * Shows:
  * - A horizontal gradient bar with min/max labels
  * - The current color normalization mode (global / row / column)
- * - The current scale type (linear / log / percentile)
  * - The current analytical mode
  *
  * Design: compact horizontal bar below the header, minimal typography.
@@ -13,20 +12,15 @@
 import { useMemo } from 'react';
 import {
   ColorNormalization,
-  ColorScale,
   AnalyticalMode,
   MatrixRow,
 } from '@/types';
-import {
-  createSequentialScale,
-  buildColorLegend,
-} from '@/utils/color';
+import { HEATMAP_GRADIENT } from '@/utils/color';
 
 interface HeatmapLegendProps {
   rows: MatrixRow[];
   mode: AnalyticalMode;
   colorNorm: ColorNormalization;
-  colorScale: ColorScale;
 }
 
 /** Mode display labels. */
@@ -44,9 +38,7 @@ const NORM_LABELS: Record<ColorNormalization, string> = {
   column: 'Column-Relative',
 };
 
-export function HeatmapLegend({ rows, mode, colorNorm, colorScale }: HeatmapLegendProps) {
-  const colorFn = useMemo(() => createSequentialScale(), [colorScale]);
-
+export function HeatmapLegend({ rows, mode, colorNorm }: HeatmapLegendProps) {
   // Compute global min/max values for the legend
   const { min, max } = useMemo(() => {
     let min = Infinity;
@@ -67,37 +59,44 @@ export function HeatmapLegend({ rows, mode, colorNorm, colorScale }: HeatmapLege
     };
   }, [rows]);
 
-  // Build legend stops
-  const stops = useMemo(() => {
-    return buildColorLegend(min, max, colorScale, colorFn, 8);
-  }, [min, max, colorScale, colorFn]);
+  if (mode === 'consistency') {
+    return (
+      <p className="legend text-xs text-surface-600">
+        Flying-day consistency is unavailable. Scoring requires daily records. The archive provides monthly flight totals.
+      </p>
+    );
+  }
 
   return (
-    <div className="flex items-center gap-3 px-3 py-1.5 border-b border-border bg-surface-900/30 text-xs">
+    <div className="legend flex flex-wrap items-center gap-3 text-xs">
       {/* Mode label */}
       <span className="text-xs font-mono font-medium text-surface-400 uppercase tracking-wider whitespace-nowrap">
         {MODE_LABELS[mode]}
       </span>
 
+      {mode === 'xc-potential' && (
+        <span className="text-surface-600">Median (P50) of annual peak distances. Requires 3 years with flights per month.</span>
+      )}
+
       {/* Normalization mode */}
       <span className="text-xs text-surface-600">
-        Scale: {NORM_LABELS[colorNorm]} / {colorScale}
+        Comparison: {NORM_LABELS[colorNorm]}
       </span>
 
       {/* Gradient bar */}
-      <div className="flex-1 flex items-center gap-1">
-        <span className="text-xs font-mono text-surface-600">{formatValue(min, mode)}</span>
+      <div className="flex flex-1 min-w-24 max-w-64 items-center gap-1">
+        <span className="text-xs font-mono text-surface-600">{colorNorm === 'global' ? formatValue(min, mode) : 'Low'}</span>
 
         <div className="flex-1 h-4 rounded overflow-hidden">
           <div
             className="h-full w-full flex"
             style={{
-              background: `linear-gradient(to right, ${stops.map((s) => s.color).join(', ')})`,
+              background: HEATMAP_GRADIENT,
             }}
           />
         </div>
 
-        <span className="text-xs font-mono text-surface-600">{formatValue(max, mode)}</span>
+        <span className="text-xs font-mono text-surface-600">{colorNorm === 'global' ? formatValue(max, mode) : 'High'}</span>
       </div>
 
       {/* Legend color boxes for missing/zero distinction */}
@@ -133,7 +132,7 @@ function formatValue(value: number, mode: AnalyticalMode): string {
         ? `${(value / 1e6).toFixed(1)}M`
         : `${Math.round(value)}`;
     case 'consistency':
-      return `${value.toFixed(1)}`;
+      return `${value.toFixed(1)}%`;
     default:
       return `${Math.round(value)}`;
   }

@@ -8,13 +8,13 @@
 
 import type {
   Destination,
+  LocationFilterState,
   MonthlyStat,
   MatrixCell,
   MatrixRow,
   MatrixColumn,
   AnalyticalMode,
   MonthlyActivityData,
-  XCAtlasMonthlyStat,
 } from '@/types';
 import { MONTH_NAMES } from '@/types';
 
@@ -84,7 +84,7 @@ export async function loadMonthlyActivity(): Promise<MonthlyActivityData> {
   if (!response.ok) {
     throw new Error(`Failed to load monthly activity: ${response.status}`);
   }
-  const raw: Record<string, Array<XCAtlasMonthlyStat | null>> = await response.json();
+  const raw: Record<string, Array<[count: number, longestKm: number, typicalXcKm?: number | null, retiredFlightCountScore?: number | null] | null>> = await response.json();
   const data: MonthlyActivityData = {};
   for (const [id, months] of Object.entries(raw)) {
     if (!Array.isArray(months) || months.length !== 12) {
@@ -95,10 +95,18 @@ export async function loadMonthlyActivity(): Promise<MonthlyActivityData> {
       months: months.map((month) => month === null ? null : {
         count: month[0],
         longestKm: month[1],
+        // Older snapshots used the third slot for a trimmed average.
+        typicalXcKm: month.length >= 4 ? month[2] ?? null : null,
       }),
     };
   }
   return data;
+}
+
+/** Each calendar month with a score contributes equally. */
+export function averageMonthlyXc(months: Array<MonthlyStat | null>): number | null {
+  const scores = months.flatMap((month) => month?.typicalXcKm ?? []);
+  return scores.length > 0 ? scores.reduce((sum, km) => sum + km, 0) / scores.length : null;
 }
 
 // ─── Data transformation ──────────────────────────────────────────────────
@@ -109,8 +117,8 @@ export async function loadMonthlyActivity(): Promise<MonthlyActivityData> {
  * Each mode transforms the raw monthly data differently:
  * - 'activity': raw counts
  * - 'seasonal': count as percentage of yearly total (0-100)
- * - 'xc-potential': longest recorded flight (km)
- * - 'consistency': year-over-year coefficient of variation (lower = more consistent)
+ * - 'xc-potential': median of annual month peaks (km)
+ * - 'consistency': unavailable until the source provides flying-day data
  */
 export function buildMatrixRows(
   destinations: Destination[],
@@ -146,7 +154,9 @@ export function buildMatrixRows(
       return computeCell(dest, m, mode, i);
     });
 
-    const rowTotal = cells.reduce((sum, cell) => sum + (cell ? cell.value : 0), 0);
+    const rowTotal = mode === 'xc-potential'
+      ? averageMonthlyXc(monthly.months) ?? 0
+      : cells.reduce((sum, cell) => sum + (cell ? cell.value : 0), 0);
 
     return {
       destinationId: dest.id,
@@ -198,26 +208,17 @@ function computeCell(
       return {
         destinationId: dest.id,
         monthIndex,
-        value: monthStat.longestKm,
-        hasData: monthStat.count > 0,
+        value: monthStat.typicalXcKm ?? 0,
+        hasData: monthStat.typicalXcKm !== null,
       };
     }
 
     case 'consistency': {
-      // Year-over-year consistency.
-      // We use the coefficient of variation (CV) of monthly counts across years.
-      // Lower CV = more consistent. We invert so higher = more consistent.
-      // The ingest script stores per-year data; here we approximate from available data.
-      // Since we only have aggregate monthly data, we compute consistency
-      // as a stability indicator based on how close this month's activity
-      // is to the destination's average.
-      const destAvg = dest.totalFlights / Math.max(dest.coverageYears, 1);
-      const consistency = destAvg > 0 ? 100 - Math.abs(monthStat.count - destAvg) / destAvg * 100 : 0;
       return {
         destinationId: dest.id,
         monthIndex,
-        value: Math.max(0, consistency),
-        hasData: monthStat.count > 0,
+        value: 0,
+        hasData: false,
       };
     }
 
@@ -267,16 +268,21 @@ export function buildMatrixColumns(rows: MatrixRow[]): MatrixColumn[] {
 
 // ─── Filtering ────────────────────────────────────────────────────────────
 
+export function matchesLocationFilters(destination: Destination, filters: LocationFilterState): boolean {
+  const { destinationIds, countries, continents } = filters;
+  return (!destinationIds?.length || destinationIds.includes(destination.id))
+    && (!countries?.length || countries.includes(destination.countryCode))
+    && (!continents?.length || continents.includes(destination.continent));
+}
+
 /**
  * Apply filters to the destination list.
  */
 export function applyFilters(
   destinations: Destination[],
   activity: MonthlyActivityData,
-  filters: {
+  filters: LocationFilterState & {
     search: string;
-    continents: string[] | null;
-    countries: string[] | null;
     yearRange: [number, number] | null;
     minTotalFlights: number | null;
     minAvgMonthlyActivity: number | null;
@@ -296,20 +302,12 @@ export function applyFilters(
       }
     }
 
-    // Continent filter
-    if (filters.continents && filters.continents.length > 0) {
-      if (!filters.continents.includes(dest.continent)) return false;
-    }
-
-    // Country filter
-    if (filters.countries && filters.countries.length > 0) {
-      if (!filters.countries.includes(dest.countryCode)) return false;
-    }
+    if (!matchesLocationFilters(dest, filters)) return false;
 
     // Year range filter
     if (filters.yearRange) {
       const [min, max] = filters.yearRange;
-      if (dest.yearRange[1] < min || dest.yearRange[0] > max) return false;
+      if (!dest.yearsAvailable.some((year) => year >= min && year <= max)) return false;
     }
 
     // Min total flights
@@ -336,15 +334,8 @@ export function applyFilters(
     // Min XC potential
     if (filters.minXcPotential !== null) {
       const monthly = activity[dest.id];
-      if (monthly) {
-        const longestKm = monthly.months.reduce(
-          (max, m) => Math.max(max, m?.longestKm ?? 0),
-          0,
-        );
-        if (longestKm < filters.minXcPotential) return false;
-      } else {
-        return false;
-      }
+      const score = averageMonthlyXc(monthly?.months ?? []);
+      if (score === null || score < filters.minXcPotential) return false;
     }
 
     // Month filter
@@ -528,7 +519,7 @@ export function exportToCsv(rows: MatrixRow[], columns: MatrixColumn[]): string 
       `${row.yearRange[0]}–${row.yearRange[1]}`,
       ...columns.map((c) => {
         const cell = row.cells[c.monthIndex];
-        return cell ? String(cell.value.toFixed(2)) : '';
+        return cell?.hasData ? cell.value.toFixed(2) : '';
       }),
       row.rowTotal.toFixed(2),
     ];

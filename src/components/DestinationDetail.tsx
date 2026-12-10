@@ -6,7 +6,7 @@
  * - Monthly seasonal profile (bar chart)
  * - Year-by-month activity heatmap
  * - Annual activity trends
- * - Historical monthly XC maxima
+ * - Historical monthly XC potential
  * - Annual flight distance distributions
  * - Historical coverage and data quality indicators
  * - Original source links to XCAtlas
@@ -15,7 +15,7 @@
  * Users can step through destinations without losing filter context.
  */
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Destination,
   MonthlyActivity,
@@ -41,58 +41,63 @@ export function DestinationDetail({
   onNext,
   onPrev,
 }: DestinationDetailProps) {
-  if (!destination || !activity) return null;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const isOpen = Boolean(destination && activity);
 
-  const months = activity.months;
+  useEffect(() => {
+    if (!isOpen) return;
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [isOpen]);
 
   // Close on Escape key
   useEffect(() => {
     const handleKeydown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowRight' && onNext) onNext();
       if (e.key === 'ArrowLeft' && onPrev) onPrev();
     };
     document.addEventListener('keydown', handleKeydown);
-    document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', handleKeydown);
-      document.body.style.overflow = '';
     };
-  }, [onClose, onNext, onPrev]);
+  }, [onNext, onPrev]);
+
+  if (!destination || !activity) return null;
+  const months = activity.months;
 
   // Compute monthly values based on mode
   const monthlyValues = months.map((m, i) => {
-    if (!m) return { month: i, value: 0, hasData: false };
-    const value = computeModeValue(m, destination, mode);
-    return { month: i, value, hasData: true };
+    const value = m === null ? null : computeModeValue(m, destination, mode);
+    return { month: i, value: value ?? 0, hasData: value !== null };
   });
 
   const maxValue = Math.max(...monthlyValues.map((v) => v.value), 0);
 
   // Determine XC potential bar heights
   const xcPotentialValues = months.map((m) =>
-    m?.longestKm ?? 0,
+    m?.typicalXcKm ?? 0,
   );
   const maxXcPotential = Math.max(...xcPotentialValues, 1);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="absolute inset-0" onClick={onClose} />
-
-      <div className="relative w-full max-w-3xl max-h-[85vh] bg-surface-900 border border-border rounded-lg shadow-panel overflow-y-auto">
+    <dialog ref={dialogRef} aria-labelledby="destination-detail-title" className="destination-dialog"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div>
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-border">
+        <div className="detail-header flex flex-wrap items-center justify-between gap-4 border-b border-border">
           <div className="flex items-center gap-3">
             {onPrev && (
               <button
                 onClick={onPrev}
-                className="px-2 py-1 text-xs font-mono text-surface-500 hover:text-surface-200 hover:bg-surface-950 rounded border border-border transition-colors"
+                className="px-3 py-2 text-xs font-mono text-surface-500 hover:text-surface-200 hover:bg-surface-950 rounded border border-border transition-colors"
               >
                 ← Prev
               </button>
             )}
             <div>
-              <h2 className="text-sm font-medium text-surface-200">{destination.name}</h2>
+              <h2 id="destination-detail-title" className="text-lg font-medium text-surface-200">{destination.name}</h2>
               <div className="flex items-center gap-2 text-xs text-surface-600">
                 <span>{destination.countryCode}</span>
                 <span>·</span>
@@ -107,14 +112,14 @@ export function DestinationDetail({
             {onNext && (
               <button
                 onClick={onNext}
-                className="px-2 py-1 text-xs font-mono text-surface-500 hover:text-surface-200 hover:bg-surface-950 rounded border border-border transition-colors"
+                className="px-3 py-2 text-xs font-mono text-surface-500 hover:text-surface-200 hover:bg-surface-950 rounded border border-border transition-colors"
               >
                 Next →
               </button>
             )}
             <button
               onClick={onClose}
-              className="px-2 py-1 text-xs font-mono text-surface-500 hover:text-surface-200 hover:bg-surface-950 rounded border border-border transition-colors"
+              className="px-3 py-2 text-xs font-mono text-surface-500 hover:text-surface-200 hover:bg-surface-950 rounded border border-border transition-colors"
             >
               × Close
             </button>
@@ -122,22 +127,22 @@ export function DestinationDetail({
         </div>
 
         {/* Content */}
-        <div className="p-4 space-y-6">
+        <div className="detail-content space-y-8">
           {/* Summary stats */}
-          <div className="grid grid-cols-3 gap-4 text-center">
-            <div className="bg-surface-950/30 rounded p-2 border border-border/30">
+          <div className="grid grid-cols-3 gap-2 text-center sm:gap-4">
+            <div className="bg-surface-950/30 rounded px-2 py-4 border border-border/30 sm:px-4">
               <div className="text-xs text-surface-600 mb-0.5">Total Flights</div>
               <div className="text-lg font-mono font-medium text-surface-200">
                 {destination.totalFlights.toLocaleString()}
               </div>
             </div>
-            <div className="bg-surface-950/30 rounded p-2 border border-border/30">
+            <div className="bg-surface-950/30 rounded px-2 py-4 border border-border/30 sm:px-4">
               <div className="text-xs text-surface-600 mb-0.5">Coverage</div>
               <div className="text-lg font-mono font-medium text-surface-200">
                 {destination.coverageYears} years
               </div>
             </div>
-            <div className="bg-surface-950/30 rounded p-2 border border-border/30">
+            <div className="bg-surface-950/30 rounded px-2 py-4 border border-border/30 sm:px-4">
               <div className="text-xs text-surface-600 mb-0.5">Data Quality</div>
               <div className="text-lg font-mono font-medium text-data-success">
                 {destination.coverageYears >= 5 ? 'High' : destination.coverageYears >= 2 ? 'Medium' : 'Low'}
@@ -150,7 +155,7 @@ export function DestinationDetail({
             <h3 className="text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-2">
               Monthly Seasonal Profile — {MODE_LABEL[mode]}
             </h3>
-            <div className="space-y-1">
+            <div className="space-y-2">
               {monthlyValues.map((v) => (
                 <div key={v.month} className="flex items-center gap-2">
                   <span className="w-10 text-xs font-mono text-surface-500 text-right">
@@ -179,19 +184,20 @@ export function DestinationDetail({
             <h3 className="text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-2">
               XC Potential by Month
             </h3>
-            <div className="space-y-1">
+            <p className="mb-3 text-xs text-surface-600">Median (P50) of annual peak distances. Requires 3 years with flights per month.</p>
+            <div className="space-y-2">
               {months.map((m, i) => {
-                if (!m) {
+                const potential = m?.typicalXcKm;
+                if (potential == null) {
                   return (
                     <div key={i} className="flex items-center gap-2">
                       <span className="w-10 text-xs font-mono text-surface-600 text-right">
                         {MONTH_NAMES[i]}
                       </span>
-                      <span className="text-xs text-surface-700">No data</span>
+                      <span className="text-xs text-surface-700">Insufficient data</span>
                     </div>
                   );
                 }
-                const potential = m.longestKm;
                 const pct = (potential / maxXcPotential) * 100;
 
                 return (
@@ -219,7 +225,7 @@ export function DestinationDetail({
             <h3 className="text-xs font-mono font-medium text-surface-600 uppercase tracking-wider mb-2">
               Yearly Activity
             </h3>
-            <div className="space-y-1 max-h-48 overflow-y-auto">
+            <div className="space-y-2 max-h-48 overflow-y-auto">
               {destination.yearsAvailable.map((year) => {
                 const count = destination.yearCounts[String(year)] || 0;
                 const maxYearCount = Math.max(
@@ -256,20 +262,21 @@ export function DestinationDetail({
               <span>Coverage: {destination.coverageYears} years</span>
               <span>Total flights: {destination.totalFlights.toLocaleString()}</span>
             </div>
-            <div className="mt-2 text-xs text-surface-700">
-              <a
-                href={`https://xcatlas.org/site/${destination.id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-data-info hover:text-data-primary transition-colors"
-              >
-                View on XCAtlas →
-              </a>
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-surface-700">
+              {destination.sourceSites && <span>XCAtlas launches</span>}
+              {(destination.sourceSites ?? [{ id: destination.id }]).map(({ id }) => (
+                <a key={id}
+                  href={`https://xcatlas.org/#spot=${encodeURIComponent(id)}`}
+                  target="_blank" rel="noopener noreferrer"
+                  className="text-data-info hover:text-data-primary transition-colors">
+                  {destination.sourceSites ? `Launch ${id} ↗` : 'View on XCAtlas →'}
+                </a>
+              ))}
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -278,17 +285,16 @@ function computeModeValue(
   m: MonthlyStat,
   dest: Destination,
   mode: AnalyticalMode,
-): number {
+): number | null {
   switch (mode) {
     case 'activity':
       return m.count;
     case 'seasonal':
       return (m.count / dest.totalFlights) * 100;
     case 'xc-potential':
-      return m.longestKm;
+      return m.typicalXcKm;
     case 'consistency':
-      const avg = dest.totalFlights / Math.max(dest.coverageYears, 1);
-      return Math.max(0, 100 - Math.abs(m.count - avg) / avg * 100);
+      return null;
     default:
       return m.count;
   }
