@@ -61,11 +61,16 @@ export function countryToContinent(countryCode: string): string {
 
 // ─── Data loading helpers ─────────────────────────────────────────────────
 
+function datasetUrl(filename: string): string {
+  const base = import.meta.env.BASE_URL;
+  return `${base.endsWith('/') ? base : `${base}/`}${filename}`;
+}
+
 /**
  * Load processed destinations data from the public/data directory.
  */
 export async function loadDestinations(): Promise<Destination[]> {
-  const response = await fetch(`${import.meta.env.BASE_URL}destinations.json`);
+  const response = await fetch(datasetUrl('destinations.json'));
   if (!response.ok) throw new Error(`Failed to load destinations: ${response.status}`);
   const raw = await response.json() as Destination[];
   return raw.map((d) => ({
@@ -80,7 +85,7 @@ export async function loadDestinations(): Promise<Destination[]> {
  * Load processed monthly activity data from the public/data directory.
  */
 export async function loadMonthlyActivity(): Promise<MonthlyActivityData> {
-  const response = await fetch(`${import.meta.env.BASE_URL}monthly-activity.json`);
+  const response = await fetch(datasetUrl('monthly-activity.json'));
   if (!response.ok) {
     throw new Error(`Failed to load monthly activity: ${response.status}`);
   }

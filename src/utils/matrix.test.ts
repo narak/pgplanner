@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { averageMonthlyXc, buildMatrixRows, loadMonthlyActivity } from './matrix';
+import { averageMonthlyXc, buildMatrixRows, loadDestinations, loadMonthlyActivity } from './matrix';
 import type { Destination } from '../types';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -26,4 +26,20 @@ it('renders counts from the ingested month tuples, keeping zero distinct from mi
   expect(consistencyRow.cells[2]?.hasData).toBe(false);
   expect(consistencyRow.cells[4]).toMatchObject({ value: 0, hasData: false });
   expect(averageMonthlyXc(data['778'].months)).toBe(23.5);
+});
+
+it('loads both datasets under a deployment base without a trailing slash', async () => {
+  vi.stubEnv('BASE_URL', '/pgplanner');
+  const fetch = vi.fn(async () => Response.json([]));
+  vi.stubGlobal('fetch', fetch);
+  try {
+    await loadDestinations();
+    await loadMonthlyActivity();
+    expect(fetch.mock.calls).toEqual([
+      ['/pgplanner/destinations.json'],
+      ['/pgplanner/monthly-activity.json'],
+    ]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
